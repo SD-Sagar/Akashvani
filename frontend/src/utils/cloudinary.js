@@ -17,7 +17,8 @@ export async function uploadToCloudinary(file, { folder = 'akashvani', publicUpl
 
   const uploadRes = await axios.post(
     `https://api.cloudinary.com/v1_1/${signData.cloudName}/${resourceType}/upload`,
-    formData
+    formData,
+    { withCredentials: false }
   );
 
   return uploadRes.data.secure_url;
