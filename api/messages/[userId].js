@@ -30,8 +30,7 @@ export default async function handler(req, res) {
         reactions,
         is_read,
         created_at,
-        sender:users!messages_sender_id_fkey(id, username, avatar_url),
-        reply:messages!messages_reply_to_fkey(id, content, is_encrypted, iv, message_type)
+        sender:users!messages_sender_id_fkey(id, username, avatar_url)
       `)
       .or(`and(sender_id.eq.${user.id},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${user.id})`)
       .order('created_at', { ascending: false })
@@ -56,14 +55,7 @@ export default async function handler(req, res) {
       isEncrypted: m.is_encrypted,
       iv: m.iv,
       messageType: m.message_type,
-      replyTo: m.reply ? {
-        _id: m.reply.id,
-        id: m.reply.id,
-        content: m.reply.content,
-        isEncrypted: m.reply.is_encrypted,
-        iv: m.reply.iv,
-        messageType: m.reply.message_type,
-      } : null,
+      replyTo: m.reply_to || null,
       reactions: m.reactions || [],
       isRead: m.is_read,
       timestamp: m.created_at,
