@@ -1,0 +1,14 @@
+<svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="akashvaniGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#007BFF" />
+      <stop offset="50%" stop-color="#00D2FF" />
+      <stop offset="100%" stop-color="#007BFF" />
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed background matching manifest background_color so no square/black corners appear on splash screens -->
+  <rect width="100" height="100" fill="#0f172a" />
+  <circle cx="50" cy="50" r="32" fill="url(#akashvaniGrad)" opacity="0.18" />
+  <circle cx="50" cy="50" r="32" stroke="url(#akashvaniGrad)" stroke-width="4" />
+  <path d="M31 52 C37 39, 44 39, 50 50 C56 61, 63 61, 69 48" stroke="url(#akashvaniGrad)" stroke-width="5.5" stroke-linecap="round" fill="none" />
+</svg>
