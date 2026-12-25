@@ -324,7 +324,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-6 custom-scrollbar scroll-smooth" onClick={() => setActiveMenuId(null)}>
+      <div className="flex-1 overflow-y-auto p-4 space-y-2.5 custom-scrollbar scroll-smooth" onClick={() => setActiveMenuId(null)}>
         {messages.map((msg, index) => {
           const isMe = String(msg.senderId?._id || msg.senderId) === String(user._id);
           const showAvatar = index === 0 || String(messages[index-1].senderId?._id || messages[index-1].senderId) !== String(msg.senderId?._id || msg.senderId);
@@ -342,7 +342,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
                 
                 <div className={`flex items-start gap-2 relative ${isMe ? 'flex-row-reverse' : 'flex-row'}`}>
                   {!isMe && showAvatar && (
-                    <div className="w-6 h-6 rounded-full overflow-hidden mt-auto mb-1 shrink-0 shadow-sm border border-[var(--pane-border)]">
+                    <div className="w-6 h-6 rounded-full overflow-hidden shrink-0 shadow-sm border border-[var(--pane-border)]">
                       {activeFriend?.avatarUrl ? <img src={activeFriend.avatarUrl} className="w-full h-full object-cover" /> : <div className="w-full h-full bg-gray-500/20" />}
                     </div>
                   )}
