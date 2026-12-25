@@ -68,44 +68,51 @@ export const SocketProvider = ({ children }) => {
       .on('broadcast', { event: 'friend_added' }, ({ payload }) => emitLocal('friend_added', payload))
       .subscribe();
 
-    // 3. Postgres Changes for messages (INSERT, UPDATE, DELETE)
+    const formatRealtimeMsg = (m) => ({
+      _id: m.id,
+      id: m.id,
+      senderId: { _id: m.sender_id, id: m.sender_id },
+      receiverId: m.receiver_id,
+      content: m.content,
+      isEncrypted: m.is_encrypted,
+      iv: m.iv,
+      messageType: m.message_type,
+      replyTo: m.reply_to,
+      reactions: m.reactions || [],
+      isRead: m.is_read,
+      timestamp: m.created_at,
+      createdAt: m.created_at,
+    });
+
+    // 3. Filtered Postgres Changes — users ONLY receive their own messages (no 3rd-party leakage)
     const dbChannel = supabase
       .channel(`messages_${userId}`)
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages' },
+        { event: 'INSERT', schema: 'public', table: 'messages', filter: `receiver_id=eq.${userId}` },
+        (payload) => emitLocal('receive_message', formatRealtimeMsg(payload.new))
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages', filter: `sender_id=eq.${userId}` },
+        (payload) => emitLocal('receive_message', formatRealtimeMsg(payload.new))
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'messages', filter: `receiver_id=eq.${userId}` },
         (payload) => {
           const m = payload.new;
-          if (m.sender_id === userId || m.receiver_id === userId) {
-            emitLocal('receive_message', {
-              _id: m.id,
-              id: m.id,
-              senderId: { _id: m.sender_id, id: m.sender_id },
-              receiverId: m.receiver_id,
-              content: m.content,
-              isEncrypted: m.is_encrypted,
-              iv: m.iv,
-              messageType: m.message_type,
-              replyTo: m.reply_to,
-              reactions: m.reactions || [],
-              isRead: m.is_read,
-              timestamp: m.created_at,
-              createdAt: m.created_at,
-            });
-          }
+          emitLocal('reaction_updated', { messageId: m.id, reactions: m.reactions || [] });
+          if (m.is_read) emitLocal('message_read', { messageId: m.id });
         }
       )
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'messages' },
+        { event: 'UPDATE', schema: 'public', table: 'messages', filter: `sender_id=eq.${userId}` },
         (payload) => {
           const m = payload.new;
-          if (m.sender_id === userId || m.receiver_id === userId) {
-            emitLocal('reaction_updated', { messageId: m.id, reactions: m.reactions || [] });
-            if (m.is_read) {
-              emitLocal('message_read', { messageId: m.id });
-            }
-          }
+          emitLocal('reaction_updated', { messageId: m.id, reactions: m.reactions || [] });
+          if (m.is_read) emitLocal('message_read', { messageId: m.id });
         }
       )
       .on(
@@ -118,6 +125,19 @@ export const SocketProvider = ({ children }) => {
         }
       )
       .subscribe();
+
+    const sendBroadcast = async (receiverId, event, payload) => {
+      try {
+        const target = supabase.channel(`user_${receiverId}`);
+        if (typeof target.httpSend === 'function') {
+          await target.httpSend(event, payload);
+        } else {
+          await target.send({ type: 'broadcast', event, payload });
+        }
+      } catch (err) {
+        console.error('Broadcast error:', err);
+      }
+    };
 
     // Socket-compatible adapter
     const adapter = {
@@ -136,33 +156,13 @@ export const SocketProvider = ({ children }) => {
       },
       emit: async (event, data) => {
         if (event === 'typing' && data?.receiverId) {
-          const target = supabase.channel(`user_${data.receiverId}`);
-          await target.send({
-            type: 'broadcast',
-            event: 'typing_status',
-            payload: { userId, isTyping: true },
-          });
+          await sendBroadcast(data.receiverId, 'typing_status', { userId, isTyping: true });
         } else if (event === 'stop_typing' && data?.receiverId) {
-          const target = supabase.channel(`user_${data.receiverId}`);
-          await target.send({
-            type: 'broadcast',
-            event: 'typing_status',
-            payload: { userId, isTyping: false },
-          });
+          await sendBroadcast(data.receiverId, 'typing_status', { userId, isTyping: false });
         } else if (event === 'friend_added' && data?.receiverId) {
-          const target = supabase.channel(`user_${data.receiverId}`);
-          await target.send({
-            type: 'broadcast',
-            event: 'friend_added',
-            payload: data.friendData,
-          });
+          await sendBroadcast(data.receiverId, 'friend_added', data.friendData);
         } else if (event === 'clear_history' && data?.receiverId) {
-          const target = supabase.channel(`user_${data.receiverId}`);
-          await target.send({
-            type: 'broadcast',
-            event: 'history_cleared',
-            payload: { senderId: userId },
-          });
+          await sendBroadcast(data.receiverId, 'history_cleared', { senderId: userId });
         } else if (event === 'private_message') {
           await axios.post(`${API_BASE_URL}/api/messages/send`, data);
         } else if (event === 'delete_message' && data?.messageId) {

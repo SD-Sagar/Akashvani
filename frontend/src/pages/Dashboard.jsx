@@ -8,6 +8,7 @@ import ChatArea from '../components/ChatArea';
 import { useAuth } from '../context/AuthContext';
 import Logo from '../components/Logo';
 import { Moon, Sun, LogOut } from 'lucide-react';
+import { playReceiveSound } from '../utils/sounds';
 
 const Dashboard = () => {
   const { user, logout, updateFriends } = useAuth();
@@ -25,39 +26,53 @@ const Dashboard = () => {
   }, [user?._id]);
 
   useEffect(() => {
-    if (socket) {
-      socket.on('friend_added', (friendData) => {
-        updateFriends(friendData);
-        setChatOrder(prev => [friendData._id, ...prev]);
+    if (!socket || !user) return;
+
+    const myId = user._id || user.id;
+
+    const handleFriendAdded = (friendData) => {
+      updateFriends(friendData);
+      setChatOrder(prev => {
+        const filtered = prev.filter(id => id !== friendData._id);
+        return [friendData._id, ...filtered];
+      });
+    };
+
+    const handleReceiveMessage = (message) => {
+      const senderId = message.senderId?._id || message.senderId;
+      const receiverId = message.receiverId;
+      const otherUserId = senderId === myId ? receiverId : senderId;
+
+      // Move conversation to top of chat order
+      setChatOrder(prev => {
+        const filtered = prev.filter(id => id !== otherUserId);
+        return [otherUserId, ...filtered];
       });
 
-      socket.on('receive_message', (message) => {
-        const senderId = message.senderId._id || message.senderId;
-        
-        // Move sender to top of chat order
-        setChatOrder(prev => {
-          const filtered = prev.filter(id => id !== senderId);
-          return [senderId, ...filtered];
-        });
+      // Only notify / play receive sound / increment unread if it's FROM someone else
+      // AND that chat is NOT currently open (or sidebar is open on mobile)
+      if (senderId !== myId) {
+        const isChatCurrentlyOpen = activeChatId === senderId && !isSidebarOpen;
+        const isDesktopSameChat = typeof window !== 'undefined' && window.innerWidth >= 768 && activeChatId === senderId;
 
-        if (activeChatId !== senderId) {
+        if (!isChatCurrentlyOpen && !isDesktopSameChat) {
           setUnreadCounts(prev => ({
             ...prev,
             [senderId]: (prev[senderId] || 0) + 1
           }));
+          playReceiveSound();
         }
-      });
+      }
+    };
 
-      return () => {
-        socket.off('friend_added');
-        socket.off('receive_message');
-      };
-    }
-  }, [socket, activeChatId, updateFriends]);
+    socket.on('friend_added', handleFriendAdded);
+    socket.on('receive_message', handleReceiveMessage);
 
-  if (!user) {
-    return <div className="h-screen flex items-center justify-center">Loading...</div>;
-  }
+    return () => {
+      socket.off('friend_added', handleFriendAdded);
+      socket.off('receive_message', handleReceiveMessage);
+    };
+  }, [socket, activeChatId, isSidebarOpen, user?._id, updateFriends]);
 
   useEffect(() => {
     const fetchUnreadCounts = async () => {
@@ -74,6 +89,10 @@ const Dashboard = () => {
     }
   }, [user?._id]);
 
+  if (!user) {
+    return <div className="h-screen flex items-center justify-center">Loading...</div>;
+  }
+
   const handleSelectChat = (id) => {
     setActiveChatId(id);
     setUnreadCounts(prev => ({ ...prev, [id]: 0 })); // Clear unread
@@ -85,7 +104,7 @@ const Dashboard = () => {
       {/* Top Navbar */}
       <header className="h-16 px-4 md:px-6 glass flex items-center justify-between shrink-0 z-20 border-b border-[var(--pane-border)] relative">
         <div className="flex items-center gap-3">
-          <button 
+          <button
             onClick={() => setIsSidebarOpen(true)}
             className="p-2 md:hidden rounded-lg hover:bg-[var(--pane-bg)] transition-colors"
           >
@@ -102,7 +121,7 @@ const Dashboard = () => {
         </div>
 
         <div className="flex items-center gap-2 md:gap-4">
-          <button 
+          <button
             onClick={toggleTheme}
             className="p-2.5 rounded-xl hover:bg-[var(--pane-bg)] transition-all duration-300 text-gray-500 hover:text-sagar-blue"
             title="Toggle Theme"
@@ -112,7 +131,7 @@ const Dashboard = () => {
 
           <div className="h-8 w-[1px] bg-[var(--pane-border)] mx-1 hidden md:block"></div>
 
-          <button 
+          <button
             onClick={logout}
             className="hidden md:flex p-2.5 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all duration-300 items-center gap-2 font-bold text-sm px-4 group shadow-sm shadow-red-500/10"
           >
@@ -128,23 +147,23 @@ const Dashboard = () => {
         <div className="absolute top-[20%] left-[10%] w-96 h-96 bg-sagar-blue/10 rounded-full blur-3xl pointer-events-none"></div>
         <div className="absolute bottom-[10%] right-[20%] w-72 h-72 bg-purple-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
-        {/* Left Pane - Sidebar */}
+        {/* Left Pane - Sidebar (clean toggle on mobile, no stuck transitions) */}
         <div className={`
-          absolute md:relative z-10 w-full md:w-1/3 md:max-w-[400px] h-full flex flex-col sidebar-transition
-          ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+          w-full md:w-1/3 md:max-w-[400px] h-full flex-col z-10
+          ${isSidebarOpen ? 'flex' : 'hidden md:flex'}
         `}>
-          <Sidebar 
-            activeChatId={activeChatId} 
-            setActiveChatId={handleSelectChat} 
+          <Sidebar
+            activeChatId={activeChatId}
+            setActiveChatId={handleSelectChat}
             unreadCounts={unreadCounts}
             chatOrder={chatOrder}
           />
         </div>
 
-        {/* Right Pane - Chat Area */}
+        {/* Right Pane - Chat Area (clean toggle on mobile, no stuck transitions) */}
         <div className={`
-          flex-1 h-full flex flex-col glass md:rounded-2xl overflow-hidden relative z-0 transition-all duration-300
-          ${!isSidebarOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0'}
+          flex-1 h-full flex-col glass md:rounded-2xl overflow-hidden relative z-0
+          ${!isSidebarOpen ? 'flex' : 'hidden md:flex'}
         `}>
           <ChatArea activeChatId={activeChatId} onBack={() => setIsSidebarOpen(true)} />
         </div>

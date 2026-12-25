@@ -5,7 +5,8 @@ import axios from 'axios';
 import API_BASE_URL from '../config';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import { encryptMessageContent, decryptMessageContent } from '../utils/crypto';
-import { Send, Image as ImageIcon, Smile, MoreVertical, ChevronLeft, Trash2, X, Reply, Mic, Play, Pause, Square } from 'lucide-react';
+import { playSendSound, playReceiveSound } from '../utils/sounds';
+import { Send, Image as ImageIcon, Smile, MoreVertical, ChevronLeft, Trash2, X, Reply, Mic, Square } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
 
 const ChatArea = ({ activeChatId, onBack }) => {
@@ -14,7 +15,6 @@ const ChatArea = ({ activeChatId, onBack }) => {
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [activeFriend, setActiveFriend] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [isFriendTyping, setIsFriendTyping] = useState(false);
@@ -24,104 +24,136 @@ const ChatArea = ({ activeChatId, onBack }) => {
   const [recordingTime, setRecordingTime] = useState(0);
   const [audioBlob, setAudioBlob] = useState(null);
   const [activeMenuId, setActiveMenuId] = useState(null);
-  
+
   const mediaRecorderRef = useRef(null);
   const recordingTimerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const emojiPickerRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+  const seenIdsRef = useRef(new Set());
 
+  // Always derive activeFriend synchronously (never stale state)
+  const activeFriend = user?.friends?.find(f => f._id === activeChatId) || null;
+  const friendPublicKey = activeFriend?.publicKey || null;
   const isOnline = onlineUsers.has(activeChatId);
 
   useEffect(() => {
+    seenIdsRef.current.clear();
+    setMessages([]);
     if (activeChatId) {
-      const friend = user.friends.find(f => f._id === activeChatId);
-      setActiveFriend(friend);
-      fetchMessages();
+      fetchMessages(activeChatId, friendPublicKey);
       if (socket) socket.emit('mark_all_read', { senderId: activeChatId });
     }
     setReplyTo(null);
     setAudioBlob(null);
     setShowMenu(false);
     setActiveMenuId(null);
-  }, [activeChatId, socket]);
+    setIsFriendTyping(false);
+  }, [activeChatId, friendPublicKey, socket]);
 
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
 
   useEffect(() => {
-    if (socket && activeChatId) {
-      socket.on('receive_message', async (message) => {
-        if (
-          (message.senderId?._id === activeChatId && message.receiverId === user._id) ||
-          (message.senderId?._id === user._id && message.receiverId === activeChatId)
-        ) {
-          const decryptedContent = await decryptMessageContent(
-            message.content,
-            message.iv,
-            message.isEncrypted,
-            activeFriend?.publicKey
-          );
-          const decryptedMsg = { ...message, content: decryptedContent };
-          setMessages(prev => {
-            if (prev.some(m => m._id === decryptedMsg._id)) return prev;
-            return [...prev, decryptedMsg];
-          });
-          if (message.senderId?._id === activeChatId) {
-            socket.emit('mark_read', { messageId: message._id, senderId: activeChatId });
-          }
-        }
+    if (!socket || !activeChatId) return;
+
+    const myId = user._id || user.id;
+
+    const handleReceiveMessage = async (message) => {
+      const senderId = message.senderId?._id || message.senderId;
+      const isForThisChat =
+        (senderId === activeChatId && message.receiverId === myId) ||
+        (senderId === myId && message.receiverId === activeChatId);
+
+      if (!isForThisChat) return;
+
+      // Synchronous dedup BEFORE async decryption
+      if (seenIdsRef.current.has(message._id)) return;
+      seenIdsRef.current.add(message._id);
+
+      const decryptedContent =
+        message.messageType === 'text'
+          ? await decryptMessageContent(message.content, message.iv, message.isEncrypted, friendPublicKey)
+          : message.content;
+
+      const decryptedMsg = { ...message, content: decryptedContent };
+      setMessages(prev => {
+        if (prev.some(m => m._id === decryptedMsg._id)) return prev;
+        return [...prev, decryptedMsg];
       });
 
-      socket.on('message_read', ({ messageId }) => {
-        setMessages(prev => prev.map(msg => msg._id === messageId ? { ...msg, isRead: true } : msg));
-      });
+      if (senderId === activeChatId) {
+        playReceiveSound();
+        socket.emit('mark_read', { messageId: message._id, senderId: activeChatId });
+      }
+    };
 
-      socket.on('all_read', ({ receiverId }) => {
-        if (receiverId === activeChatId) {
-          setMessages(prev => prev.map(msg => ({ ...msg, isRead: true })));
-        }
-      });
+    const handleMessageRead = ({ messageId }) => {
+      setMessages(prev => prev.map(msg => msg._id === messageId ? { ...msg, isRead: true } : msg));
+    };
 
-      socket.on('message_deleted', ({ messageId }) => {
-        setMessages(prev => prev.filter(msg => msg._id !== messageId));
-        setReplyTo(prev => prev?._id === messageId ? null : prev);
-      });
+    const handleAllRead = ({ receiverId }) => {
+      if (receiverId === activeChatId) {
+        setMessages(prev => prev.map(msg => ({ ...msg, isRead: true })));
+      }
+    };
 
-      socket.on('reaction_updated', ({ messageId, reactions }) => {
-        setMessages(prev => prev.map(msg => msg._id === messageId ? { ...msg, reactions } : msg));
-      });
+    const handleMessageDeleted = ({ messageId }) => {
+      seenIdsRef.current.delete(messageId);
+      setMessages(prev => prev.filter(msg => msg._id !== messageId));
+      setReplyTo(prev => prev?._id === messageId ? null : prev);
+    };
 
-      socket.on('history_cleared', ({ senderId }) => {
-        if (senderId === activeChatId) setMessages([]);
-      });
+    const handleReactionUpdated = ({ messageId, reactions }) => {
+      setMessages(prev => prev.map(msg => msg._id === messageId ? { ...msg, reactions } : msg));
+    };
 
-      socket.on('typing_status', ({ userId, isTyping }) => {
-        if (userId === activeChatId) setIsFriendTyping(isTyping);
-      });
+    const handleHistoryCleared = ({ senderId }) => {
+      if (senderId === activeChatId) {
+        seenIdsRef.current.clear();
+        setMessages([]);
+      }
+    };
 
-      return () => {
-        socket.off('receive_message');
-        socket.off('message_read');
-        socket.off('all_read');
-        socket.off('message_deleted');
-        socket.off('reaction_updated');
-        socket.off('history_cleared');
-        socket.off('typing_status');
-      };
-    }
-  }, [socket, activeChatId, user._id]);
+    const handleTypingStatus = ({ userId, isTyping }) => {
+      if (userId === activeChatId) setIsFriendTyping(isTyping);
+    };
 
-  const fetchMessages = async () => {
+    socket.on('receive_message', handleReceiveMessage);
+    socket.on('message_read', handleMessageRead);
+    socket.on('all_read', handleAllRead);
+    socket.on('message_deleted', handleMessageDeleted);
+    socket.on('reaction_updated', handleReactionUpdated);
+    socket.on('history_cleared', handleHistoryCleared);
+    socket.on('typing_status', handleTypingStatus);
+
+    return () => {
+      socket.off('receive_message', handleReceiveMessage);
+      socket.off('message_read', handleMessageRead);
+      socket.off('all_read', handleAllRead);
+      socket.off('message_deleted', handleMessageDeleted);
+      socket.off('reaction_updated', handleReactionUpdated);
+      socket.off('history_cleared', handleHistoryCleared);
+      socket.off('typing_status', handleTypingStatus);
+    };
+  }, [socket, activeChatId, friendPublicKey, user._id]);
+
+  const fetchMessages = async (chatId, pubKey) => {
     try {
-      const res = await axios.get(`${API_BASE_URL}/api/messages/${activeChatId}`, { withCredentials: true });
+      const res = await axios.get(`${API_BASE_URL}/api/messages/${chatId}`, { withCredentials: true });
       const decrypted = await Promise.all(
-        res.data.map(async (m) => ({
-          ...m,
-          content: await decryptMessageContent(m.content, m.iv, m.isEncrypted, activeFriend?.publicKey),
-        }))
+        res.data.map(async (m) => {
+          seenIdsRef.current.add(m._id);
+          return {
+            ...m,
+            content:
+              m.messageType === 'text'
+                ? await decryptMessageContent(m.content, m.iv, m.isEncrypted, pubKey)
+                : m.content,
+          };
+        })
       );
       setMessages(decrypted);
     } catch (err) {
@@ -146,8 +178,13 @@ const ChatArea = ({ activeChatId, onBack }) => {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!inputMessage.trim() || !activeChatId || !socket) return;
-    const encrypted = await encryptMessageContent(inputMessage, activeFriend?.publicKey);
-    socket.emit('private_message', {
+    const textToSend = inputMessage;
+    setInputMessage('');
+    setReplyTo(null);
+    setShowEmojiPicker(false);
+
+    const encrypted = await encryptMessageContent(textToSend, friendPublicKey);
+    await socket.emit('private_message', {
       receiverId: activeChatId,
       content: encrypted.content,
       isEncrypted: encrypted.isEncrypted,
@@ -155,9 +192,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
       messageType: 'text',
       replyTo: replyTo?._id || null
     });
-    setInputMessage('');
-    setReplyTo(null);
-    setShowEmojiPicker(false);
+    playSendSound();
   };
 
   const handleIndividualDelete = (messageId) => {
@@ -189,7 +224,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
       setIsRecording(true);
       setRecordingTime(0);
       recordingTimerRef.current = setInterval(() => setRecordingTime(prev => prev + 1), 1000);
-    } catch (err) {
+    } catch {
       alert("Microphone access denied.");
     }
   };
@@ -211,12 +246,13 @@ const ChatArea = ({ activeChatId, onBack }) => {
         folder: 'akashvani_audio',
         resourceType: 'video',
       });
-      socket.emit('private_message', {
+      await socket.emit('private_message', {
         receiverId: activeChatId,
         content: audioUrl,
         messageType: 'audio',
         replyTo: replyTo?._id || null
       });
+      playSendSound();
       setAudioBlob(null);
       setReplyTo(null);
     } catch (err) {
@@ -235,12 +271,13 @@ const ChatArea = ({ activeChatId, onBack }) => {
         folder: 'akashvani_images',
         resourceType: 'image',
       });
-      socket.emit('private_message', {
+      await socket.emit('private_message', {
         receiverId: activeChatId,
         content: imageUrl,
         messageType: 'image',
         replyTo: replyTo?._id || null
       });
+      playSendSound();
       setReplyTo(null);
     } catch (err) {
       console.error("Image upload failed", err);
@@ -253,6 +290,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
     if (window.confirm('Delete this entire chat history?')) {
       try {
         await axios.delete(`${API_BASE_URL}/api/messages/${activeChatId}`, { withCredentials: true });
+        seenIdsRef.current.clear();
         setMessages([]);
         if (socket) socket.emit('clear_history', { receiverId: activeChatId });
       } catch (err) {
@@ -287,7 +325,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--pane-bg)]/50 backdrop-blur-md rounded-none md:rounded-3xl border-l md:border border-[var(--pane-border)] overflow-hidden shadow-2xl relative">
       {/* Header */}
-      <div className="p-4 border-b border-[var(--pane-border)] flex items-center justify-between bg-[var(--pane-bg)]/80 z-20">
+      <div className="p-4 border-b border-[var(--pane-border)] flex items-center justify-between bg-[var(--pane-bg)]/80 shrink-0 z-20">
         <div className="flex items-center gap-3">
           <button onClick={onBack} className="md:hidden p-2 -ml-2 hover:bg-[var(--pane-border)] rounded-full transition-all">
             <ChevronLeft size={20} />
@@ -333,13 +371,13 @@ const ChatArea = ({ activeChatId, onBack }) => {
           return (
             <div key={msg._id || index} className={`flex ${isMe ? 'justify-end' : 'justify-start'} group/bubble relative message-appear`}>
               <div className={`flex flex-col max-w-[85%] md:max-w-[75%] ${isMe ? 'items-end' : 'items-start'}`}>
-                {msg.replyTo && (
+                {msg.replyTo && typeof msg.replyTo === 'object' && (
                   <div className={`mb-[-8px] pb-3 px-3 py-2 rounded-t-xl opacity-60 text-[10px] flex items-center gap-2 border-x border-t border-[var(--pane-border)] ${isMe ? 'bg-sagar-blue/5 mr-3' : 'bg-gray-500/5 ml-3'}`}>
                     <Reply size={10} className="rotate-180" />
                     <span className="truncate italic max-w-[150px]">{msg.replyTo.messageType === 'text' ? msg.replyTo.content : `Shared ${msg.replyTo.messageType}`}</span>
                   </div>
                 )}
-                
+
                 <div className={`flex items-start gap-2 relative ${isMe ? 'flex-row-reverse' : 'flex-row'}`}>
                   {!isMe && showAvatar && (
                     <div className="w-6 h-6 rounded-full overflow-hidden shrink-0 shadow-sm border border-[var(--pane-border)]">
@@ -347,7 +385,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
                     </div>
                   )}
                   {!isMe && !showAvatar && <div className="w-6" />}
-                  
+
                   <div className="relative cursor-pointer" onClick={(e) => { e.stopPropagation(); setActiveMenuId(isMenuOpen ? null : msg._id); }}>
                     <div className={`p-3 px-4 rounded-2xl shadow-sm transition-all duration-300 ${isMe ? 'bg-sagar-blue text-white rounded-tr-none' : 'glass rounded-tl-none border border-[var(--pane-border)]'} ${isMenuOpen ? 'ring-2 ring-sagar-blue/50 scale-[0.98]' : ''}`}>
                       {renderMessageContent(msg)}
@@ -356,7 +394,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
                         {isMe && <span className={`text-[10px] font-bold ${msg.isRead ? 'text-white' : 'text-white/40'}`}>{msg.isRead ? 'Read' : '✓'}</span>}
                       </div>
                     </div>
-                    
+
                     {msg.reactions?.length > 0 && (
                       <div className={`absolute -bottom-3 ${isMe ? 'right-2' : 'left-8'} flex flex-wrap gap-1 z-10`}>
                         {msg.reactions.map((r, i) => (
@@ -389,7 +427,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
       </div>
 
       {/* Input Area */}
-      <div className="p-4 bg-[var(--pane-bg)]/80 border-t border-[var(--pane-border)] relative z-20">
+      <div className="p-4 bg-[var(--pane-bg)]/80 border-t border-[var(--pane-border)] shrink-0 relative z-20">
         {replyTo && (
           <div className="absolute bottom-full left-0 right-0 bg-sagar-blue/5 border-t border-[var(--pane-border)] p-3 px-6 flex items-center justify-between backdrop-blur-md animate-in slide-in-from-bottom-full">
             <div className="flex items-center gap-3 overflow-hidden">
