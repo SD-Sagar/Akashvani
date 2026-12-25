@@ -59,7 +59,8 @@ export default async function handler(req, res) {
   // Trigger Web Push Notification to receiver's devices (non-blocking)
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
     try {
-      const { default: webpush } = await import('web-push');
+      const webpushMod = await import('web-push');
+      const webpush = webpushMod.default || webpushMod;
       webpush.setVapidDetails(
         process.env.VAPID_SUBJECT || 'mailto:support@akashvani.app',
         process.env.VAPID_PUBLIC_KEY,
