@@ -1,9 +1,28 @@
-import { supabase } from '../../_lib/supabase.js';
-import { authenticateRequest } from '../../_lib/auth.js';
+import { createClient } from '@supabase/supabase-js';
+import jwt from 'jsonwebtoken';
+
+const supabase = createClient(
+  process.env.SUPABASE_URL || '',
+  process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  { auth: { persistSession: false, autoRefreshToken: false } }
+);
+
+async function getAuthUserId(req) {
+  const cookieHeader = req.headers?.cookie || '';
+  const tokenPart = cookieHeader.split(';').map((p) => p.trim()).find((p) => p.startsWith('token='));
+  if (!tokenPart) return null;
+  const token = decodeURIComponent(tokenPart.slice(6));
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    return decoded.userId || null;
+  } catch {
+    return null;
+  }
+}
 
 export default async function handler(req, res) {
-  const user = await authenticateRequest(req);
-  if (!user) {
+  const currentUserId = await getAuthUserId(req);
+  if (!currentUserId) {
     return res.status(401).json({ message: 'Not authorized' });
   }
 
@@ -18,20 +37,8 @@ export default async function handler(req, res) {
 
     let query = supabase
       .from('messages')
-      .select(`
-        id,
-        sender_id,
-        receiver_id,
-        content,
-        is_encrypted,
-        iv,
-        message_type,
-        reply_to,
-        reactions,
-        is_read,
-        created_at
-      `)
-      .or(`and(sender_id.eq.${user.id},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${user.id})`)
+      .select('id, sender_id, receiver_id, content, is_encrypted, iv, message_type, reply_to, reactions, is_read, created_at')
+      .or(`and(sender_id.eq.${currentUserId},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${currentUserId})`)
       .order('created_at', { ascending: false })
       .limit(limit);
 
@@ -68,7 +75,7 @@ export default async function handler(req, res) {
     const { error } = await supabase
       .from('messages')
       .delete()
-      .or(`and(sender_id.eq.${user.id},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${user.id})`);
+      .or(`and(sender_id.eq.${currentUserId},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${currentUserId})`);
 
     if (error) {
       return res.status(500).json({ message: 'Failed to clear chat history' });
