@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { nanoid } from 'nanoid';
+import crypto from 'crypto';
 import { supabase } from '../_lib/supabase.js';
 import { authenticateRequest, setTokenCookie, clearTokenCookie, formatUser } from '../_lib/auth.js';
 
@@ -35,7 +35,7 @@ export default async function handler(req, res) {
       }
 
       const hashedPassword = await bcrypt.hash(password, 10);
-      const uniqueId = nanoid(8).toUpperCase();
+      const uniqueId = crypto.randomBytes(4).toString('hex').toUpperCase();
 
       const { data: newUser, error } = await supabase
         .from('users')
