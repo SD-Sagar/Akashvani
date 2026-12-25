@@ -47,8 +47,7 @@ export default async function handler(req, res) {
       reactions,
       is_read,
       created_at,
-      sender:users!messages_sender_id_fkey(id, username, avatar_url),
-      reply:messages!messages_reply_to_fkey(id, content, is_encrypted, iv, message_type)
+      sender:users!messages_sender_id_fkey(id, username, avatar_url)
     `)
     .single();
 
@@ -123,16 +122,7 @@ export default async function handler(req, res) {
     isEncrypted: inserted.is_encrypted,
     iv: inserted.iv,
     messageType: inserted.message_type,
-    replyTo: inserted.reply
-      ? {
-          _id: inserted.reply.id,
-          id: inserted.reply.id,
-          content: inserted.reply.content,
-          isEncrypted: inserted.reply.is_encrypted,
-          iv: inserted.reply.iv,
-          messageType: inserted.reply.message_type,
-        }
-      : null,
+    replyTo: inserted.reply_to || null,
     reactions: inserted.reactions || [],
     isRead: inserted.is_read,
     timestamp: inserted.created_at,
