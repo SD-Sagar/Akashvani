@@ -29,8 +29,7 @@ export default async function handler(req, res) {
         reply_to,
         reactions,
         is_read,
-        created_at,
-        sender:users!messages_sender_id_fkey(id, username, avatar_url)
+        created_at
       `)
       .or(`and(sender_id.eq.${user.id},receiver_id.eq.${userId}),and(sender_id.eq.${userId},receiver_id.eq.${user.id})`)
       .order('created_at', { ascending: false })
@@ -49,7 +48,7 @@ export default async function handler(req, res) {
     const formatted = (data || []).reverse().map((m) => ({
       _id: m.id,
       id: m.id,
-      senderId: m.sender ? { _id: m.sender.id, id: m.sender.id, username: m.sender.username, avatarUrl: m.sender.avatar_url || '' } : m.sender_id,
+      senderId: { _id: m.sender_id, id: m.sender_id },
       receiverId: m.receiver_id,
       content: m.content,
       isEncrypted: m.is_encrypted,
