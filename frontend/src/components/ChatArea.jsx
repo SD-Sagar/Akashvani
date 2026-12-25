@@ -4,6 +4,7 @@ import { useSocket } from '../context/SocketContext';
 import axios from 'axios';
 import API_BASE_URL from '../config';
 import { uploadToCloudinary } from '../utils/cloudinary';
+import { encryptMessageContent, decryptMessageContent } from '../utils/crypto';
 import { Send, Image as ImageIcon, Smile, MoreVertical, ChevronLeft, Trash2, X, Reply, Mic, Play, Pause, Square } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
 
@@ -52,12 +53,22 @@ const ChatArea = ({ activeChatId, onBack }) => {
 
   useEffect(() => {
     if (socket && activeChatId) {
-      socket.on('receive_message', (message) => {
+      socket.on('receive_message', async (message) => {
         if (
           (message.senderId?._id === activeChatId && message.receiverId === user._id) ||
           (message.senderId?._id === user._id && message.receiverId === activeChatId)
         ) {
-          setMessages(prev => [...prev, message]);
+          const decryptedContent = await decryptMessageContent(
+            message.content,
+            message.iv,
+            message.isEncrypted,
+            activeChatUser?.publicKey
+          );
+          const decryptedMsg = { ...message, content: decryptedContent };
+          setMessages(prev => {
+            if (prev.some(m => m._id === decryptedMsg._id)) return prev;
+            return [...prev, decryptedMsg];
+          });
           if (message.senderId?._id === activeChatId) {
             socket.emit('mark_read', { messageId: message._id, senderId: activeChatId });
           }
@@ -106,7 +117,13 @@ const ChatArea = ({ activeChatId, onBack }) => {
   const fetchMessages = async () => {
     try {
       const res = await axios.get(`${API_BASE_URL}/api/messages/${activeChatId}`, { withCredentials: true });
-      setMessages(res.data);
+      const decrypted = await Promise.all(
+        res.data.map(async (m) => ({
+          ...m,
+          content: await decryptMessageContent(m.content, m.iv, m.isEncrypted, activeChatUser?.publicKey),
+        }))
+      );
+      setMessages(decrypted);
     } catch (err) {
       console.error('Fetch messages error:', err);
     }
@@ -126,12 +143,15 @@ const ChatArea = ({ activeChatId, onBack }) => {
     }
   };
 
-  const handleSendMessage = (e) => {
+  const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!inputMessage.trim() || !activeChatId || !socket) return;
+    const encrypted = await encryptMessageContent(inputMessage, activeChatUser?.publicKey);
     socket.emit('private_message', {
       receiverId: activeChatId,
-      content: inputMessage,
+      content: encrypted.content,
+      isEncrypted: encrypted.isEncrypted,
+      iv: encrypted.iv,
       messageType: 'text',
       replyTo: replyTo?._id || null
     });
