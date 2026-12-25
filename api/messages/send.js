@@ -1,14 +1,5 @@
-import webpush from 'web-push';
 import { supabase } from '../_lib/supabase.js';
 import { authenticateRequest } from '../_lib/auth.js';
-
-if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
-  webpush.setVapidDetails(
-    process.env.VAPID_SUBJECT || 'mailto:support@akashvani.app',
-    process.env.VAPID_PUBLIC_KEY,
-    process.env.VAPID_PRIVATE_KEY
-  );
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -69,6 +60,12 @@ export default async function handler(req, res) {
   // Trigger Web Push Notification to receiver's devices (non-blocking)
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
     try {
+      const { default: webpush } = await import('web-push');
+      webpush.setVapidDetails(
+        process.env.VAPID_SUBJECT || 'mailto:support@akashvani.app',
+        process.env.VAPID_PUBLIC_KEY,
+        process.env.VAPID_PRIVATE_KEY
+      );
       const { data: subs } = await supabase
         .from('push_subscriptions')
         .select('endpoint, p256dh, auth')
