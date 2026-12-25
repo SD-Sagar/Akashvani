@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import axios from 'axios';
 import API_BASE_URL from '../config';
+import { uploadToCloudinary } from '../utils/cloudinary';
 import { Search, UserPlus, LogOut, Copy, Check, Camera, UserMinus, X } from 'lucide-react';
 import Signature from './Signature';
 
@@ -65,12 +66,13 @@ const Sidebar = ({ activeChatId, setActiveChatId, unreadCounts, chatOrder }) => 
     if (!file) return;
 
     setUpdatingAvatar(true);
-    const formData = new FormData();
-    formData.append('avatar', file);
-
     try {
-      const res = await axios.put(`${API_BASE_URL}/api/auth/avatar`, formData);
-      updateAvatarState(res.data.avatarUrl);
+      const avatarUrl = await uploadToCloudinary(file, {
+        folder: 'akashvani_avatars',
+        resourceType: 'image',
+      });
+      const res = await axios.put(`${API_BASE_URL}/api/auth/avatar`, { avatarUrl });
+      updateAvatarState(res.data.user?.avatarUrl || res.data.avatarUrl || avatarUrl);
     } catch (err) {
       console.error("Avatar update failed", err);
     } finally {

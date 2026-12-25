@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import axios from 'axios';
 import API_BASE_URL from '../config';
+import { uploadToCloudinary } from '../utils/cloudinary';
 import { Send, Image as ImageIcon, Smile, MoreVertical, ChevronLeft, Trash2, X, Reply, Mic, Play, Pause, Square } from 'lucide-react';
 import EmojiPicker from 'emoji-picker-react';
 
@@ -184,16 +185,15 @@ const ChatArea = ({ activeChatId, onBack }) => {
   const sendAudioMessage = async () => {
     if (!audioBlob || !activeChatId || !socket) return;
     setIsUploading(true);
-    const formData = new FormData();
-    formData.append('audio', audioBlob, 'voice.webm');
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/messages/audio`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        withCredentials: true
+      const audioFile = new File([audioBlob], 'voice.webm', { type: audioBlob.type || 'audio/webm' });
+      const audioUrl = await uploadToCloudinary(audioFile, {
+        folder: 'akashvani_audio',
+        resourceType: 'video',
       });
       socket.emit('private_message', {
         receiverId: activeChatId,
-        content: res.data.imageUrl,
+        content: audioUrl,
         messageType: 'audio',
         replyTo: replyTo?._id || null
       });
@@ -210,16 +210,14 @@ const ChatArea = ({ activeChatId, onBack }) => {
     const file = e.target.files[0];
     if (!file || !activeChatId || !socket) return;
     setIsUploading(true);
-    const formData = new FormData();
-    formData.append('image', file);
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/messages/image`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        withCredentials: true
+      const imageUrl = await uploadToCloudinary(file, {
+        folder: 'akashvani_images',
+        resourceType: 'image',
       });
       socket.emit('private_message', {
         receiverId: activeChatId,
-        content: res.data.imageUrl,
+        content: imageUrl,
         messageType: 'image',
         replyTo: replyTo?._id || null
       });
