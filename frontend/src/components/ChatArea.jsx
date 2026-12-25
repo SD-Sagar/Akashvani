@@ -62,7 +62,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
             message.content,
             message.iv,
             message.isEncrypted,
-            activeChatUser?.publicKey
+            activeFriend?.publicKey
           );
           const decryptedMsg = { ...message, content: decryptedContent };
           setMessages(prev => {
@@ -120,7 +120,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
       const decrypted = await Promise.all(
         res.data.map(async (m) => ({
           ...m,
-          content: await decryptMessageContent(m.content, m.iv, m.isEncrypted, activeChatUser?.publicKey),
+          content: await decryptMessageContent(m.content, m.iv, m.isEncrypted, activeFriend?.publicKey),
         }))
       );
       setMessages(decrypted);
@@ -146,7 +146,7 @@ const ChatArea = ({ activeChatId, onBack }) => {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!inputMessage.trim() || !activeChatId || !socket) return;
-    const encrypted = await encryptMessageContent(inputMessage, activeChatUser?.publicKey);
+    const encrypted = await encryptMessageContent(inputMessage, activeFriend?.publicKey);
     socket.emit('private_message', {
       receiverId: activeChatId,
       content: encrypted.content,
