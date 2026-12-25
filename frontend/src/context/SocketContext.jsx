@@ -80,7 +80,7 @@ export const SocketProvider = ({ children }) => {
             emitLocal('receive_message', {
               _id: m.id,
               id: m.id,
-              senderId: m.sender_id,
+              senderId: { _id: m.sender_id, id: m.sender_id },
               receiverId: m.receiver_id,
               content: m.content,
               isEncrypted: m.is_encrypted,
