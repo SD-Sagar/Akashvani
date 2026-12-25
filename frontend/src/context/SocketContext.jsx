@@ -164,7 +164,10 @@ export const SocketProvider = ({ children }) => {
             payload: { senderId: userId },
           });
         } else if (event === 'private_message') {
-          await axios.post(`${API_BASE_URL}/api/messages/send`, data);
+          const res = await axios.post(`${API_BASE_URL}/api/messages/send`, data);
+          if (res.data) {
+            emitLocal('receive_message', res.data);
+          }
         } else if (event === 'delete_message' && data?.messageId) {
           await axios.delete(`${API_BASE_URL}/api/messages/delete/${data.messageId}`);
         } else if (event === 'react_message' && data?.messageId) {
