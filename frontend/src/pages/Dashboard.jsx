@@ -7,8 +7,13 @@ import Sidebar from '../components/Sidebar';
 import ChatArea from '../components/ChatArea';
 import { useAuth } from '../context/AuthContext';
 import Logo from '../components/Logo';
-import { Moon, Sun, LogOut } from 'lucide-react';
+import { Moon, Sun, LogOut, Bell, BellOff } from 'lucide-react';
 import { playReceiveSound } from '../utils/sounds';
+import {
+  registerServiceWorker,
+  subscribeToPushNotifications,
+  getNotificationPermission,
+} from '../utils/pushNotifications';
 
 const Dashboard = () => {
   const { user, logout, updateFriends } = useAuth();
@@ -18,6 +23,26 @@ const Dashboard = () => {
   const { socket } = useSocket();
   const [unreadCounts, setUnreadCounts] = useState({});
   const [chatOrder, setChatOrder] = useState([]);
+  const [notifPermission, setNotifPermission] = useState(() => getNotificationPermission());
+
+  useEffect(() => {
+    if (!user) return;
+    registerServiceWorker().then(() => {
+      if (getNotificationPermission() === 'granted') {
+        subscribeToPushNotifications({ requestPermission: false }).catch(() => {});
+      }
+    });
+  }, [user?._id]);
+
+  const handleEnableNotifications = async () => {
+    const result = await subscribeToPushNotifications({ requestPermission: true });
+    setNotifPermission(getNotificationPermission());
+    if (!result.ok && result.reason === 'missing-vapid-key') {
+      alert('Push notifications are not configured on the server yet (missing VAPID keys in Vercel).');
+    } else if (!result.ok && result.reason === 'denied') {
+      alert('Notifications are blocked in your browser settings. Please allow them to receive alerts.');
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -121,6 +146,18 @@ const Dashboard = () => {
         </div>
 
         <div className="flex items-center gap-2 md:gap-4">
+          {notifPermission !== 'unsupported' && (
+            <button
+              onClick={handleEnableNotifications}
+              className={`p-2.5 rounded-xl hover:bg-[var(--pane-bg)] transition-all duration-300 ${
+                notifPermission === 'granted' ? 'text-sagar-blue' : 'text-gray-500 hover:text-sagar-blue'
+              }`}
+              title={notifPermission === 'granted' ? 'Notifications Enabled' : 'Enable Push Notifications'}
+            >
+              {notifPermission === 'granted' ? <Bell size={20} /> : <BellOff size={20} />}
+            </button>
+          )}
+
           <button
             onClick={toggleTheme}
             className="p-2.5 rounded-xl hover:bg-[var(--pane-bg)] transition-all duration-300 text-gray-500 hover:text-sagar-blue"
