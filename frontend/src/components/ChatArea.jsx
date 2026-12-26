@@ -367,14 +367,20 @@ const ChatArea = ({ activeChatId, onBack }) => {
           const isMe = String(msg.senderId?._id || msg.senderId) === String(user._id);
           const showAvatar = index === 0 || String(messages[index-1].senderId?._id || messages[index-1].senderId) !== String(msg.senderId?._id || msg.senderId);
           const isMenuOpen = activeMenuId === msg._id;
+          const replyId = typeof msg.replyTo === 'object' ? msg.replyTo?._id : msg.replyTo;
+          const repliedMsg = replyId
+            ? (typeof msg.replyTo === 'object' && msg.replyTo?.content
+                ? msg.replyTo
+                : messages.find(m => m._id === replyId))
+            : null;
 
           return (
             <div key={msg._id || index} className={`flex ${isMe ? 'justify-end' : 'justify-start'} group/bubble relative message-appear`}>
               <div className={`flex flex-col max-w-[85%] md:max-w-[75%] ${isMe ? 'items-end' : 'items-start'}`}>
-                {msg.replyTo && typeof msg.replyTo === 'object' && (
+                {repliedMsg && (
                   <div className={`mb-[-8px] pb-3 px-3 py-2 rounded-t-xl opacity-60 text-[10px] flex items-center gap-2 border-x border-t border-[var(--pane-border)] ${isMe ? 'bg-sagar-blue/5 mr-3' : 'bg-gray-500/5 ml-3'}`}>
                     <Reply size={10} className="rotate-180" />
-                    <span className="truncate italic max-w-[150px]">{msg.replyTo.messageType === 'text' ? msg.replyTo.content : `Shared ${msg.replyTo.messageType}`}</span>
+                    <span className="truncate italic max-w-[150px]">{repliedMsg.messageType === 'text' ? repliedMsg.content : `Shared ${repliedMsg.messageType}`}</span>
                   </div>
                 )}
 
